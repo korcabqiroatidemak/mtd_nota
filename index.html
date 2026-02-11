@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cetak Struk Massal - MTD26</title>
+    <style>
+        /* --- TAMPILAN DILAYAR (WEB) --- */
+        body {
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            background-color: #f0f7f8; 
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        
+        .no-print {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            margin: 0 auto 30px auto;
+            text-align: center;
+            max-width: 600px;
+            border: 2px solid #00acc1;
+        }
+
+        h2 { color: #00acc1; margin-top: 0; text-transform: uppercase; letter-spacing: 1px; }
+        p { color: #666; margin-bottom: 20px; }
+        
+        #loadingMsg { 
+            display: none; 
+            font-size: 18px; 
+            font-weight: bold; 
+            color: #d35400; 
+            animation: blink 1s infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes blink { 50% { opacity: 0.5; } }
+
+        /* Custom File Input (Manual) */
+        .file-upload-wrapper {
+            position: relative;
+            width: 100%;
+            height: 50px;
+            border: 2px dashed #00796b;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #fafafa;
+            transition: 0.3s;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        .file-upload-wrapper:hover { background: #e0f2f1; }
+        .file-upload-wrapper input {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+        .upload-text { font-weight: bold; color: #00796b; pointer-events: none; }
+
+        .btn-print {
+            background: #1a237e;
+            color: white;
+            border: none;
+            padding: 10px 25px;
+            border-radius: 5px;
+            font-weight: bold;
+            font-size: 14px;
+            cursor: pointer;
+            margin-top: 20px;
+            display: none; 
+        }
+        .btn-print:hover { opacity: 0.9; }
+
+        /* --- TAMPILAN CETAK (KERTAS A7 PORTRAIT) --- */
+        #outputArea {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            justify-content: center;
+        }
+
+        @page {
+            size: 74mm 105mm; /* Ukuran A7 */
+            margin: 0;
+        }
+
+        .sheet {
+            width: 74mm;
+            height: 105mm;
+            background: white;
+            overflow: hidden;
+            position: relative;
+            box-sizing: border-box;
+            padding: 5mm 4mm;
+            page-break-after: always; 
+            border: 1px solid #ddd; /* Garis bantu di layar */
+            color: #000;
+        }
+        
+        .receipt {
+            width: 100%;
+            height: 100%;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 8pt; 
+            line-height: 1.15;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .header {
+            text-align: center;
+            margin-bottom: 5px;
+            border-bottom: 1.5px solid #000;
+            padding-bottom: 3px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .logo-struk {
+            width: 45px;
+            height: auto;
+            margin-bottom: 2px;
+            filter: grayscale(100%) contrast(120%); /* Hitam putih tajam */
+        }
+
+        .header-text {
+            font-weight: bold;
+            font-size: 9pt;
+            text-transform: uppercase;
+        }
+        
+        .meta {
+            margin-top: 2px;
+            font-size: 7.5pt;
+            border-bottom: 1px dashed #000;
+            padding-bottom: 3px;
+            margin-bottom: 4px;
+        }
+        
+        .item-list {
+            flex-grow: 1;
+            overflow: hidden;
+        }
+        
+        .row { display: flex; justify-content: space-between; margin-bottom: 1px; }
+        
+        .item-name {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 65%;
+        }
+        
+        .totals {
+            border-top: 1.5px solid #000;
+            padding-top: 4px;
+            margin-top: auto;
+        }
+        
+        .footer {
+            text-align: center;
+            font-size: 6pt;
+            margin-top: 4px;
+            font-style: italic;
+        }
+
+        /* Saat Print: Sembunyikan tombol upload */
+        @media print {
+            body { background: none; padding: 0; }
+            .no-print { display: none !important; }
+            #outputArea { display: block; }
+            .sheet { margin: 0; border: none; page-break-inside: avoid; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="no-print">
+        <h2>🖨️ CETAK MASSAL</h2>
+        
+        <div id="loadingMsg">⏳ MENUNGGU DATA DARI APLIKASI...</div>
+        
+        <div id="manualUploadArea">
+            <p>Jika otomatis tidak berjalan, upload file CSV manual:</p>
+            <div class="file-upload-wrapper">
+                <span class="upload-text">📂 UPLOAD CSV MANUAL</span>
+                <input type="file" id="csvInput" accept=".csv" onchange="processCSV()">
+            </div>
+        </div>
+
+        <button class="btn-print" id="btnPrint" onclick="window.print()">🖨️ CETAK SEKARANG</button>
+        <div id="statusMsg" style="margin-top:10px; font-size:12px; color:#00796b;"></div>
+    </div>
+
+    <div id="outputArea"></div>
+
+<script>
+    function formatIDR(angka) {
+        return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka).replace("Rp", "").trim();
+    }
+
+    // --- BAGIAN 1: KOMUNIKASI ANTAR TAB (POSTMESSAGE) ---
+    
+    // Saat halaman ini dibuka, beritahu tab induk (Aplikasi Form) bahwa kita siap
+    window.addEventListener('load', function() {
+        if(window.opener) {
+            document.getElementById('loadingMsg').style.display = 'block';
+            document.getElementById('manualUploadArea').style.display = 'none'; // Sembunyikan manual dulu
+            // Kirim sinyal ke index.html
+            window.opener.postMessage("STRUK_READY", "*");
+        }
+    });
+
+    // Dengarkan balasan data dari index.html
+    window.addEventListener('message', function(event) {
+        // Validasi: Pastikan data bertipe 'DATA_STRUK'
+        if (event.data && event.data.type === 'DATA_STRUK') {
+            const receivedData = event.data.payload;
+            
+            // Proses datanya
+            generateReceipts(receivedData);
+            
+            // UI Update
+            document.querySelector('.no-print').style.display = 'none'; // Sembunyikan kotak kontrol
+            
+            // Auto Print (Delay 1 detik agar gambar logo sempat loading)
+            setTimeout(() => {
+                window.print();
+            }, 1000);
+        }
+    });
+
+    // --- BAGIAN 2: LOGIKA MANUAL (CSV) ---
+
+    function processCSV() {
+        const input = document.getElementById('csvInput');
+        const file = input.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const text = e.target.result;
+            const cleanText = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
+            const rows = parseCSV(cleanText); 
+            generateReceipts(rows);
+            document.getElementById('btnPrint').style.display = 'inline-block';
+        };
+        reader.readAsText(file);
+    }
+
+    function parseCSV(text) {
+        const lines = text.split('\n');
+        const result = [];
+        const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
+
+        for (let i = 1; i < lines.length; i++) {
+            if (!lines[i].trim()) continue;
+            const cols = lines[i].split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
+            
+            let obj = {};
+            headers.forEach((h, index) => {
+                let val = cols[index] ? cols[index].trim().replace(/^"|"$/g, '') : '';
+                obj[h] = val;
+            });
+            result.push(obj);
+        }
+        return result;
+    }
+
+    // --- BAGIAN 3: RENDER STRUK (HTML GENERATOR) ---
+
+    function generateReceipts(data) {
+        const container = document.getElementById('outputArea');
+        container.innerHTML = "";
+        
+        let count = 0;
+
+        data.forEach(row => {
+            // Support 2 jenis Key (dari JSON postMessage 'reg' atau CSV 'No Registrasi')
+            // Kita prioritaskan nama key dari CSV output index.html
+            const noReg = row['No Registrasi'];
+            
+            if(!noReg) return;
+            count++;
+
+            // Potong Nama jika kepanjangan
+            let nama = row['Nama'] || "";
+            if(nama.length > 22) nama = nama.substring(0, 22) + "..";
+            
+            // Bersihkan timestamp
+            const timestamp = row['Timestamp'] ? row['Timestamp'].replace(/"/g, '').split(',')[0] : "-";
+            
+            const total = parseInt(row['Total Tagihan']) || 0;
+            const bayar = parseInt(row['Jumlah Dibayar']) || 0;
+            const sisa = bayar - total;
+            const labelSisa = sisa >= 0 ? "KEMBALI" : "KURANG";
+
+            // Loop Items
+            let itemsHtml = "";
+            for (const [key, value] of Object.entries(row)) {
+                // Filter hanya kolom Iuran dan Buku yang > 0
+                if ((key.startsWith("Iuran:") || key.startsWith("Buku:")) && parseInt(value) > 0) {
+                    
+                    let cleanName = key.replace("Iuran: ", "").replace("Buku: ", "");
+                    
+                    // Singkat kata-kata panjang agar muat di kertas 74mm
+                    cleanName = cleanName.replace("AL-QUR'AN", "AL-QURAN")
+                                         .replace("SEKRETARIAT", "SEKRET")
+                                         .replace("AKOMODASI", "AKOM")
+                                         .replace("KEGIATAN", "KEGIATAN")
+                                         .replace("QIRAATI", "QRT");
+                    
+                    itemsHtml += `
+                        <div class="row">
+                            <span class="item-name">${cleanName}</span>
+                            <span>${formatIDR(value)}</span>
+                        </div>
+                    `;
+                }
+            }
+
+            const html = `
+            <div class="sheet">
+                <div class="receipt">
+                    <div class="header">
+                        <img src="https://drive.google.com/uc?export=view&id=1ceLtw2S936ocoyiRgGh1JeZze6cg7U-2" class="logo-struk" onerror="this.style.display='none'">
+                        <div class="header-text">NOTA DAFTAR ULANG<br>METODOLOGI</div>
+                    </div>
+                    <div class="meta">
+                        <div class="row"><span>NO:${noReg}</span> <span>${timestamp}</span></div>
+                        <div class="row"><span>NAMA: ${nama}</span></div>
+                    </div>
+                    <div class="item-list">${itemsHtml}</div>
+                    <div class="totals">
+                        <div class="row" style="font-weight:bold;"><span>TOTAL</span><span>${formatIDR(total)}</span></div>
+                        <div class="row"><span>BAYAR</span><span>${formatIDR(bayar)}</span></div>
+                        <div class="row"><span>${labelSisa}</span><span>${formatIDR(Math.abs(sisa))}</span></div>
+                    </div>
+                    <div class="footer">TERIMA KASIH<br>Harap simpan bukti pembayaran ini.</div>
+                </div>
+            </div>`;
+            container.insertAdjacentHTML('beforeend', html);
+        });
+
+        document.getElementById('statusMsg').innerText = `✅ Berhasil memuat ${count} struk.`;
+    }
+</script>
+</body>
+</html>
